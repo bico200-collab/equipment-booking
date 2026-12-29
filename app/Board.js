@@ -254,14 +254,9 @@ function Usage({ today, version }) {
             <tbody>{labs.map((l) => (
               <tr key={l.lab} className={sum(l) ? '' : 'zero'}>
                 <th scope="row">{l.lab}</th>
-                {EQUIPMENT.map((e) => {
-                  const rest = LAB_WEEK_HOURS - (l.hours[e.id] || 0);
-                  return (
-                    <td key={e.id} className={unit === 'week' && rest < 0 ? 'over' : ''}>
-                      {l.hours[e.id] || 0}시간{unit === 'week' && <small>{rest < 0 ? `${-rest} 초과` : `${rest} 남음`}</small>}
-                    </td>
-                  );
-                })}
+                {EQUIPMENT.map((e) => (
+                  <td key={e.id} className={unit === 'week' && l.hours[e.id] > LAB_WEEK_HOURS ? 'over' : ''}>{l.hours[e.id] || 0}시간</td>
+                ))}
                 <td><b>{sum(l)}시간</b></td>
               </tr>
             ))}</tbody>
