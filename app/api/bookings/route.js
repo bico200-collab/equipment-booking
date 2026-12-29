@@ -1,12 +1,12 @@
 import { db } from '@/lib/db';
-import { json, body, handler, hashPin, limitRows } from '@/lib/server';
+import { json, body, handler, limitRows } from '@/lib/server';
 import { EQUIPMENT, OPEN_HOUR, CLOSE_HOUR, APPLY_FROM, APPLY_UNTIL } from '@/lib/config';
-import { nowKST, isDate, weekday, period, label, hh } from '@/lib/time';
+import { nowKST, isDate, period, label, hh } from '@/lib/time';
 import { bookingWeek, fixedHoliday, overLimits } from '@/lib/rules';
 
 export const dynamic = 'force-dynamic';
 
-// 공개 시간표: 사용 목적은 내보내지 않습니다.
+// 공개 시간표
 export const GET = handler(async () => {
   const { days } = bookingWeek(nowKST());
   const sql = db();
@@ -23,24 +23,19 @@ export const GET = handler(async () => {
 export const POST = handler(async (req) => {
   const b = await body(req);
   const text = (v) => (typeof v === 'string' ? v.trim() : '');
-  const name = text(b.name), purpose = text(b.purpose);
-  const { equipment, day, start, end, pin } = b;
+  const name = text(b.name);
+  const { equipment, day, start, end } = b;
   const now = nowKST();
   const week = bookingWeek(now);
   const bad = (m) => json({ error: m }, 400);
 
   if (week.closed) return json({ error: `신청은 평일 ${APPLY_FROM}~${APPLY_UNTIL}에만 받습니다.` }, 403);
-  const eq = EQUIPMENT.find((e) => e.id === equipment);
-  if (!eq) return bad('장비를 선택해 주세요.');
+  if (!EQUIPMENT.some((e) => e.id === equipment)) return bad('장비를 선택해 주세요.');
   if (!isDate(day) || !week.days.includes(day) || day < now.date) return bad('이번 주의 남은 평일만 신청할 수 있습니다.');
   if (!Number.isInteger(start) || !Number.isInteger(end) || start < OPEN_HOUR || end > CLOSE_HOUR || end <= start)
     return bad(`${hh(OPEN_HOUR)}~${hh(CLOSE_HOUR)} 안에서 시간을 골라 주세요.`);
   if (day === now.date && start < now.hour) return bad('이미 지난 시간입니다.');
   if (!name || name.length > 30) return bad('이름을 30자 이내로 적어 주세요.');
-  if (purpose.length > 200) return bad('사용 목적은 200자까지 적을 수 있습니다.');
-  if (typeof pin !== 'string' || !/^\d{4}$/.test(pin)) return bad('취소용 비밀번호는 숫자 4자리입니다.');
-  const sample = eq.samples?.[weekday(day)];
-  if (sample && b.sampleOk !== true) return bad(`${weekday(day)}요일 ${eq.name}은 ${sample} 시료만 측정할 수 있습니다.`);
 
   const sql = db();
   const [closedDay] = await sql`select reason from public.closed_days where day = ${day}::date`;
@@ -57,8 +52,8 @@ export const POST = handler(async (req) => {
 
   try {
     const [row] = await sql`
-      insert into public.bookings (equipment, day, start_hour, end_hour, name, lab, purpose, pin_hash)
-      values (${equipment}, ${day}::date, ${start}, ${end}, ${member.name}, ${member.lab}, ${purpose}, ${hashPin(pin)})
+      insert into public.bookings (equipment, day, start_hour, end_hour, name, lab, pin_hash)
+      values (${equipment}, ${day}::date, ${start}, ${end}, ${member.name}, ${member.lab}, '')
       returning id`;
     const { from, to } = period(day, 'week');
     const rows = await limitRows(sql, from, to);

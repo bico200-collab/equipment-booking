@@ -106,7 +106,7 @@ export default function Board() {
       <section className="sheet" aria-label={label(day) + ' 시간표'}
         style={{ gridTemplateColumns: `52px repeat(${EQUIPMENT.length}, minmax(0, 1fr))`, gridTemplateRows: `auto repeat(${HOURS.length}, 52px)` }}>
         {EQUIPMENT.map((e, c) => (
-          <div key={e.id} className="eq" style={{ gridColumn: c + 2, gridRow: 1 }}><b>{e.name}</b><span>{e.samples ? `${weekday(day)}요일은 ${e.samples[weekday(day)]} 시료만` : e.detail}</span></div>
+          <div key={e.id} className="eq" style={{ gridColumn: c + 2, gridRow: 1 }}><b>{e.name}</b></div>
         ))}
         {HOURS.map((h, i) => <div key={h} className="hour" style={{ gridColumn: 1, gridRow: i + 2 }}>{hh(h)}</div>)}
         {EQUIPMENT.map((e, c) => {
@@ -161,7 +161,6 @@ export default function Board() {
 
 function Request({ slot, day, taken, onClose, onDone }) {
   const saved = load('my-info', {});
-  const sample = EQUIPMENT.find((e) => e.id === slot.eq).samples?.[weekday(day)];
   const next = Math.min(CLOSE_HOUR, ...taken.filter((r) => r.start_hour > slot.start).map((r) => r.start_hour));
   const ends = Array.from({ length: next - slot.start }, (_, i) => slot.start + i + 1);
   const [busy, setBusy] = useState(false);
@@ -172,7 +171,7 @@ function Request({ slot, day, taken, onClose, onDone }) {
     const f = Object.fromEntries(new FormData(ev.currentTarget));
     setBusy(true); setError('');
     try {
-      const { id, over } = await call('/api/bookings', { ...f, sampleOk: !!f.sampleOk, equipment: slot.eq, day, start: slot.start, end: Number(f.end) });
+      const { id, over } = await call('/api/bookings', { ...f, equipment: slot.eq, day, start: slot.start, end: Number(f.end) });
       save('my-info', { name: f.name });
       onDone(id, over);
     } catch (e) { setError(e.message); setBusy(false); }
@@ -184,11 +183,8 @@ function Request({ slot, day, taken, onClose, onDone }) {
         <p className="when">{label(day)} {hh(slot.start)}부터</p>
         <label>종료 시각<select name="end">{ends.map((h) => <option key={h} value={h}>{hh(h)} ({h - slot.start}시간)</option>)}</select></label>
         <p className="muted">장비마다 한 사람이 하루 {USER_DAY_HOURS}시간까지입니다. 넘으면 관리자가 확인합니다.</p>
-        <label>이름<input name="name" required maxLength={30} defaultValue={saved.name} placeholder="사용자 명단에 등록된 이름" autoComplete="off" /></label>
-        {sample && <label className="check"><input type="checkbox" name="sampleOk" required />{sample} 시료를 측정합니다. ({weekday(day)}요일은 {sample} 시료만 가능)</label>}
-        <label>사용 목적 (선택)<textarea name="purpose" rows={2} maxLength={200} placeholder="시료, 측정 조건 등" /></label>
-        <label>취소용 비밀번호<input name="pin" required inputMode="numeric" pattern="[0-9]{4}" maxLength={4} title="숫자 4자리" placeholder="숫자 4자리" autoComplete="off" /></label>
-        <p className="muted">연구실은 이름으로 자동 입력됩니다. 이름과 연구실은 시간표에 공개되고, 사용 목적은 관리자만 봅니다.</p>
+        <label>이름<input name="name" required maxLength={30} defaultValue={saved.name} autoComplete="off" /></label>
+        <p className="muted">이름과 연구실은 시간표에 공개됩니다.</p>
         {error && <p className="msg bad" role="alert">{error}</p>}
         <button className="main" disabled={busy}>{busy ? '신청하는 중' : '신청하기'}</button>
       </form>
@@ -199,11 +195,12 @@ function Request({ slot, day, taken, onClose, onDone }) {
 function Detail({ row, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const own = load('my-bookings', []).includes(row.id); // 신청한 기기에서는 이름을 다시 묻지 않습니다.
   async function submit(ev) {
     ev.preventDefault();
-    const pin = new FormData(ev.currentTarget).get('pin');
+    const name = own ? row.name : new FormData(ev.currentTarget).get('name');
     setBusy(true); setError('');
-    try { await call('/api/bookings/cancel', { id: row.id, pin }); onDone(); }
+    try { await call('/api/bookings/cancel', { id: row.id, name }); onDone(); }
     catch (e) { setError(e.message); setBusy(false); }
   }
   return (
@@ -211,7 +208,7 @@ function Detail({ row, onClose, onDone }) {
       <form onSubmit={submit}>
         <p className="when">{label(row.day)} {hh(row.start_hour)}~{hh(row.end_hour)}</p>
         <p>{row.name} · {row.lab} <span className={'tag ' + row.status}>{STATUS[row.status]}</span></p>
-        <label>취소용 비밀번호<input name="pin" required inputMode="numeric" pattern="[0-9]{4}" maxLength={4} title="숫자 4자리" placeholder="신청할 때 정한 숫자 4자리" autoComplete="off" /></label>
+        {!own && <label>취소하려면 예약자 이름을 적어 주세요<input name="name" required maxLength={30} autoComplete="off" /></label>}
         {error && <p className="msg bad" role="alert">{error}</p>}
         <button className="main danger" disabled={busy}>예약 취소하기</button>
       </form>
@@ -271,7 +268,6 @@ function Usage({ today, version }) {
           </table>
         ) : <p className="muted">등록된 연구실이 없습니다.</p>)}
       </div>
-      <p className="muted">승인된 예약을 더한 시간입니다. 주별 표에서 장비별로 {LAB_WEEK_HOURS}시간을 넘으면 빨간색으로 표시됩니다.</p>
     </section>
   );
 }
